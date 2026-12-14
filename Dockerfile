@@ -2,7 +2,7 @@
 
 # ── Stage 1: Build ────────────────────────────────────────────
 # Build natively on the runner architecture and cross-compile per TARGETARCH.
-FROM --platform=$BUILDPLATFORM alpine:3.24 AS builder
+FROM --platform=$BUILDPLATFORM alpine:3.25 AS builder
 
 ARG ZIG_VERSION=0.16.0
 
@@ -73,7 +73,7 @@ EOF
 RUN chown -R 65534:65534 /nullclaw-data
 
 # ── Stage 3: Runtime Base (shared) ────────────────────────────
-FROM alpine:3.24 AS release-base
+FROM alpine:3.25 AS release-base
 
 LABEL org.opencontainers.image.source=https://github.com/nullclaw/nullclaw
 
