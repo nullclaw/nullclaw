@@ -26,6 +26,7 @@ pub fn execute(
         auth_header,
         "Content-Type: application/json",
         "Accept: application/json",
+        "X-Pplx-Integration: nullclaw",
     };
 
     const body = common.curlPostJson(allocator, endpoint, body_json, &headers, timeout_str) catch |err| {
