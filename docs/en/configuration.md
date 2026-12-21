@@ -1128,6 +1128,26 @@ Tunnel providers for exposing the gateway to the public internet. Required for w
 - `sandbox.backend = "auto"`: auto-selects an available sandbox backend.
 - `audit.enabled = true`: recommended for traceability.
 
+### Keyless web search with Context.dev
+
+Set `http_request.search_provider` to `contextdev` to use
+[Context.dev](https://docs.context.dev/keyless) for web search:
+
+```json
+{
+  "http_request": {
+    "enabled": true,
+    "search_provider": "contextdev"
+  }
+}
+```
+
+The aliases `context.dev`, `context-dev`, and `context_dev` also work. The
+default `auto` chain does not select Context.dev. No API key is required.
+Each search sends the first 500 characters of the trimmed query and the
+requested result count (up to 10) to Context.dev. Keyless access is rate limited
+and intended for interactive use.
+
 ### Advanced: Web Search + Full Shell (high risk)
 
 Use only in controlled environments:

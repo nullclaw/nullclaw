@@ -14,6 +14,7 @@ pub const ProviderSearchError = error{
     InvalidSearchBaseUrl,
     MissingApiKey,
     ProviderUnavailable,
+    RateLimited,
     RequestFailed,
     InvalidResponse,
 };

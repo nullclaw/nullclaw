@@ -926,6 +926,24 @@ Max 说明：
 - `sandbox.backend = "auto"`：自动选择可用隔离后端（如 landlock/firejail/bubblewrap/docker）。
 - `audit.enabled = true`：建议开启审计日志。
 
+### 使用 Context.dev 进行免密钥网页搜索
+
+将 `http_request.search_provider` 设为 `contextdev` 即可使用
+[Context.dev](https://docs.context.dev/keyless) 进行网页搜索：
+
+```json
+{
+  "http_request": {
+    "enabled": true,
+    "search_provider": "contextdev"
+  }
+}
+```
+
+也可以使用别名 `context.dev`、`context-dev` 或 `context_dev`。默认的 `auto` 搜索链不会选用 Context.dev。
+无需 API 密钥。每次搜索会向 Context.dev 发送去掉首尾空白后的查询的前 500 个字符以及所需结果数量（最多 10 条）。
+免密钥访问有速率限制，适合交互式使用。
+
 ### 进阶：Web Search + Full Shell（高风险）
 
 仅在你明确理解风险时使用。示例：
