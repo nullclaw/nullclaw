@@ -77,6 +77,8 @@ pub const TaskRunRequest = struct {
     block_high_risk_commands: bool,
     block_medium_risk_commands: bool,
     allow_raw_url_chars: bool,
+    sandbox_backend: config_types.SandboxBackend,
+    sandbox_enabled: bool,
     configured_providers: []const config_types.ProviderEntry,
     observer: ?observability.Observer = null,
 };
@@ -120,6 +122,8 @@ pub const SubagentManager = struct {
     block_high_risk_commands: bool,
     block_medium_risk_commands: bool,
     allow_raw_url_chars: bool,
+    sandbox_backend: config_types.SandboxBackend,
+    sandbox_enabled: bool,
     configured_providers: []const config_types.ProviderEntry,
     http_enabled: bool,
     http_allowed_domains: []const []const u8,
@@ -158,6 +162,8 @@ pub const SubagentManager = struct {
             .block_high_risk_commands = cfg.autonomy.block_high_risk_commands,
             .block_medium_risk_commands = cfg.autonomy.block_medium_risk_commands,
             .allow_raw_url_chars = cfg.autonomy.allow_raw_url_chars,
+            .sandbox_backend = cfg.security.sandbox.backend,
+            .sandbox_enabled = cfg.sandboxEnabled(),
             .configured_providers = cfg.providers,
             .http_enabled = cfg.http_request.enabled,
             .http_allowed_domains = cfg.http_request.allowed_domains,
@@ -631,6 +637,8 @@ fn subagentThreadFn(ctx: *ThreadContext) void {
             .block_high_risk_commands = ctx.manager.block_high_risk_commands,
             .block_medium_risk_commands = ctx.manager.block_medium_risk_commands,
             .allow_raw_url_chars = ctx.manager.allow_raw_url_chars,
+            .sandbox_backend = ctx.manager.sandbox_backend,
+            .sandbox_enabled = ctx.manager.sandbox_enabled,
             .configured_providers = ctx.manager.configured_providers,
             .observer = ctx.manager.observer,
         };
@@ -1203,6 +1211,34 @@ test "SubagentManager uses task runner callback result" {
     const status = try waitTaskTerminalStatus(&mgr, task_id);
     try std.testing.expectEqual(TaskStatus.completed, status);
     try std.testing.expectEqualStrings("runner-ok", mgr.getTaskResult(task_id).?);
+}
+
+fn testTaskRunnerSandbox(allocator: Allocator, request: TaskRunRequest) ![]const u8 {
+    return std.fmt.allocPrint(allocator, "{s} {}", .{ @tagName(request.sandbox_backend), request.sandbox_enabled });
+}
+
+test "SubagentManager propagates sandbox settings to task runner" {
+    const cases = [_]struct { enabled: ?bool, expected: []const u8 }{
+        .{ .enabled = null, .expected = "bubblewrap true" },
+        .{ .enabled = false, .expected = "bubblewrap false" },
+    };
+
+    for (cases) |case| {
+        const cfg = config_mod.Config{
+            .workspace_dir = "/tmp/yc",
+            .config_path = "/tmp/yc/config.json",
+            .default_model = "test/mock-model",
+            .allocator = std.testing.allocator,
+            .security = .{ .sandbox = .{ .enabled = case.enabled, .backend = .bubblewrap } },
+        };
+        var mgr = SubagentManager.init(std.testing.allocator, &cfg, null, .{});
+        mgr.task_runner = testTaskRunnerSandbox;
+        defer mgr.deinit();
+
+        const task_id = try mgr.spawn("quick task", "sandbox", "agent", "session:sandbox", null, "session:sandbox");
+        try std.testing.expectEqual(TaskStatus.completed, try waitTaskTerminalStatus(&mgr, task_id));
+        try std.testing.expectEqualStrings(case.expected, mgr.getTaskResult(task_id).?);
+    }
 }
 
 test "SubagentManager propagates http timeout to task runner" {
