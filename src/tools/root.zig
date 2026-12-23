@@ -689,6 +689,8 @@ pub fn subagentTools(
         tools_config: @import("../config.zig").ToolsConfig = .{},
         bootstrap_provider: ?bootstrap_mod.BootstrapProvider = null,
         backend_name: []const u8 = "hybrid",
+        sandbox_backend: ConfigSandboxBackend = .auto,
+        sandbox_enabled: bool = true,
     },
 ) ![]Tool {
     var list: std.ArrayList(Tool) = .empty;
@@ -710,6 +712,11 @@ pub fn subagentTools(
         .policy = opts.policy,
         .path_env_vars = tc.path_env_vars,
     };
+    if (opts.sandbox_enabled and comptime builtin.os.tag != .windows) {
+        // Same lazy sandbox wiring as `allTools`.
+        st.sandbox_backend = mapConfigSandboxBackend(opts.sandbox_backend);
+        st.sandbox_allocator = allocator;
+    }
     try list.append(allocator, st.tool());
 
     const ft = try allocator.create(file_read.FileReadTool);
@@ -1281,6 +1288,51 @@ test "subagent tools wire bootstrap provider into bootstrap-aware file tools for
     try std.testing.expectEqualStrings("## Soul\nMore", appended);
     try std.testing.expect(checked_read);
     try std.testing.expect(checked_append);
+}
+
+test "subagent tools sandbox the shell tool by default" {
+    if (comptime builtin.os.tag == .windows) return error.SkipZigTest;
+
+    const tools = try subagentTools(std.testing.allocator, "/tmp/yc_test", .{});
+    defer deinitTools(std.testing.allocator, tools);
+
+    // Regression: subagent shell commands ran outside the configured sandbox (#1096).
+    var checked_shell = false;
+    for (tools) |t| {
+        if (!std.mem.eql(u8, t.name(), "shell")) continue;
+        const st: *shell.ShellTool = @ptrCast(@alignCast(t.ptr));
+        try std.testing.expect(st.sandbox == null);
+        try std.testing.expectEqual(@as(?SandboxBackend, .auto), st.sandbox_backend);
+        try std.testing.expect(st.sandbox_allocator != null);
+        checked_shell = true;
+        break;
+    }
+    try std.testing.expect(checked_shell);
+}
+
+test "subagent tools honor the configured sandbox settings" {
+    const cases = [_]struct { enabled: bool, expected: ?SandboxBackend }{
+        .{ .enabled = true, .expected = if (builtin.os.tag == .windows) null else .bubblewrap },
+        .{ .enabled = false, .expected = null },
+    };
+
+    for (cases) |case| {
+        const tools = try subagentTools(std.testing.allocator, "/tmp/yc_test", .{
+            .sandbox_backend = .bubblewrap,
+            .sandbox_enabled = case.enabled,
+        });
+        defer deinitTools(std.testing.allocator, tools);
+
+        var checked_shell = false;
+        for (tools) |t| {
+            if (!std.mem.eql(u8, t.name(), "shell")) continue;
+            const st: *shell.ShellTool = @ptrCast(@alignCast(t.ptr));
+            try std.testing.expectEqual(case.expected, st.sandbox_backend);
+            checked_shell = true;
+            break;
+        }
+        try std.testing.expect(checked_shell);
+    }
 }
 
 test "mapConfigSandboxBackend preserves configured backend values" {
