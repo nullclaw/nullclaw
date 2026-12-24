@@ -159,7 +159,7 @@ pub const known_providers = [_]ProviderInfo{
     .{ .key = "claude-cli", .label = "Claude CLI (claude code, local)", .default_model = "claude-opus-4-6", .env_var = "ANTHROPIC_API_KEY" },
     .{ .key = "codex-cli", .label = "Codex CLI (local CLI)", .default_model = codex_support.DEFAULT_CODEX_MODEL, .env_var = "OPENAI_API_KEY" },
     .{ .key = "openai-codex", .label = "OpenAI Codex (ChatGPT login)", .default_model = codex_support.DEFAULT_CODEX_MODEL, .env_var = "" },
-    .{ .key = "gemini-cli", .label = "Gemini CLI (Google Gemini, local)", .default_model = "gemini-2.0-flash", .env_var = "GEMINI_API_KEY" },
+    .{ .key = "gemini-cli", .label = "Gemini CLI (Google Gemini, local)", .default_model = "gemini-3.6-flash", .env_var = "GEMINI_API_KEY" },
 };
 
 /// Canonicalize provider name (handle aliases).
@@ -342,7 +342,7 @@ pub const ModelsCacheEntry = struct {
 const gemini_cli_fallback = [_][]const u8{
     "gemini-2.5-pro",
     "gemini-2.5-flash",
-    "gemini-2.0-flash",
+    "gemini-3.6-flash",
 };
 
 /// Hardcoded fallback models for each provider (used when API fetch fails).
@@ -422,12 +422,12 @@ const anthropic_fallback = [_][]const u8{
 const gemini_fallback = [_][]const u8{
     "gemini-2.5-pro",
     "gemini-2.5-flash",
-    "gemini-2.0-flash",
+    "gemini-3.6-flash",
 };
 const vertex_fallback = [_][]const u8{
     "gemini-2.5-pro",
     "gemini-2.5-flash",
-    "gemini-2.0-flash",
+    "gemini-3.6-flash",
 };
 const deepseek_fallback = [_][]const u8{
     "deepseek-chat",
