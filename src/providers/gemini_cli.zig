@@ -30,7 +30,7 @@ pub const GeminiCliProvider = struct {
     read_buffer: std.ArrayListUnmanaged(u8) = .empty,
     read_offset: usize = 0,
 
-    const DEFAULT_MODEL = "gemini-2.0-flash";
+    const DEFAULT_MODEL = "gemini-3.6-flash";
     const CLI_NAME = "gemini";
     const ACP_PROTOCOL_VERSION: u32 = 1;
 
