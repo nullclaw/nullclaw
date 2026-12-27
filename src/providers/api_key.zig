@@ -325,6 +325,7 @@ fn providerEnvCandidates(name: []const u8) [3][]const u8 {
         .{ "atlas-cloud", .{ "ATLASCLOUD_API_KEY", "ATLAS_CLOUD_API_KEY", "ATLAS_API_KEY" } },
         .{ "evolink", .{ "EVOLINK_API_KEY", "", "" } },
         .{ "edenai", .{ "EDENAI_API_KEY", "", "" } },
+        .{ "trustedrouter", .{ "TRUSTEDROUTER_API_KEY", "", "" } },
         .{ "poe", .{ "POE_API_KEY", "", "" } },
         .{ "moonshot", .{ "MOONSHOT_API_KEY", "", "" } },
         .{ "kimi", .{ "MOONSHOT_API_KEY", "", "" } },
@@ -432,6 +433,12 @@ test "edenai env candidate is EDENAI_API_KEY across aliases" {
     try std.testing.expectEqualStrings("EDENAI_API_KEY", providerEnvCandidates("edenai")[0]);
     try std.testing.expectEqualStrings("EDENAI_API_KEY", providerEnvCandidates("eden-ai")[0]);
     try std.testing.expectEqualStrings("EDENAI_API_KEY", providerEnvCandidates("eden_ai")[0]);
+}
+
+test "trustedrouter env candidate is TRUSTEDROUTER_API_KEY only" {
+    const candidates = providerEnvCandidates("trustedrouter");
+    try std.testing.expectEqualStrings("TRUSTEDROUTER_API_KEY", candidates[0]);
+    try std.testing.expectEqualStrings("", candidates[1]);
 }
 
 test "azure aliases share Azure env candidate" {

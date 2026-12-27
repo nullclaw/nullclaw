@@ -217,6 +217,9 @@ pub const OpenAiCompatibleProvider = struct {
     /// Optional User-Agent header for HTTP requests.
     /// When set, requests will include "User-Agent: {value}" header.
     user_agent: ?[]const u8 = null,
+    /// Optional fixed header line that names this app to the provider,
+    /// e.g. "X-Title: nullclaw". Set from the provider table, not from config.
+    app_header: ?[]const u8 = null,
     /// Primary OpenAI-compatible protocol to use for this provider.
     api_mode: CompatibleApiMode = .chat_completions,
     /// Maximum estimated request text bytes before streaming is skipped.
@@ -315,6 +318,14 @@ pub const OpenAiCompatibleProvider = struct {
             model[self.name.len + 1 ..]
         else
             model;
+
+        // TrustedRouter's own models are named "trustedrouter/<model>", so a
+        // remainder without a vendor segment is a full model id: keep it whole.
+        if (std.mem.eql(u8, self.name, "trustedrouter") and
+            std.mem.indexOfScalar(u8, provider_model, '/') == null)
+        {
+            return model;
+        }
 
         if (std.mem.eql(u8, self.name, "deepseek")) {
             if (std.mem.eql(u8, provider_model, "deepseek-v3.2")) {
@@ -825,7 +836,7 @@ pub const OpenAiCompatibleProvider = struct {
             if (a.needs_free) allocator.free(a.value);
         };
 
-        var headers_buf: [2][]const u8 = undefined;
+        var headers_buf: [3][]const u8 = undefined;
         var header_count: usize = 0;
         if (auth) |a| {
             var auth_hdr_buf: [512]u8 = undefined;
@@ -839,6 +850,10 @@ pub const OpenAiCompatibleProvider = struct {
             if (!validateUserAgent(ua)) return error.CompatibleApiError;
             user_agent_hdr = std.fmt.allocPrint(allocator, "User-Agent: {s}", .{ua}) catch return error.CompatibleApiError;
             headers_buf[header_count] = user_agent_hdr.?;
+            header_count += 1;
+        }
+        if (self.app_header) |h| {
+            headers_buf[header_count] = h;
             header_count += 1;
         }
 
@@ -1237,8 +1252,8 @@ pub const OpenAiCompatibleProvider = struct {
         else
             null;
 
-        // Build extra headers (User-Agent if configured)
-        var extra_headers: [1][]const u8 = undefined;
+        // Build extra headers (User-Agent and app header if configured)
+        var extra_headers: [2][]const u8 = undefined;
         var extra_header_count: usize = 0;
         var user_agent_hdr: ?[]u8 = null;
         defer if (user_agent_hdr) |h| allocator.free(h);
@@ -1246,6 +1261,10 @@ pub const OpenAiCompatibleProvider = struct {
             if (!validateUserAgent(ua)) return error.CompatibleApiError;
             user_agent_hdr = std.fmt.allocPrint(allocator, "User-Agent: {s}", .{ua}) catch return error.CompatibleApiError;
             extra_headers[extra_header_count] = user_agent_hdr.?;
+            extra_header_count += 1;
+        }
+        if (self.app_header) |h| {
+            extra_headers[extra_header_count] = h;
             extra_header_count += 1;
         }
 
@@ -1372,8 +1391,8 @@ pub const OpenAiCompatibleProvider = struct {
             if (a.needs_free) allocator.free(a.value);
         };
 
-        // Build headers (auth + optional User-Agent)
-        var headers_buf: [2][]const u8 = undefined;
+        // Build headers (auth + optional User-Agent and app header)
+        var headers_buf: [3][]const u8 = undefined;
         var header_count: usize = 0;
         if (auth) |a| {
             var auth_hdr_buf: [512]u8 = undefined;
@@ -1387,6 +1406,10 @@ pub const OpenAiCompatibleProvider = struct {
             if (!validateUserAgent(ua)) return error.CompatibleApiError;
             user_agent_hdr = std.fmt.allocPrint(allocator, "User-Agent: {s}", .{ua}) catch return error.CompatibleApiError;
             headers_buf[header_count] = user_agent_hdr.?;
+            header_count += 1;
+        }
+        if (self.app_header) |h| {
+            headers_buf[header_count] = h;
             header_count += 1;
         }
 
@@ -1464,8 +1487,8 @@ pub const OpenAiCompatibleProvider = struct {
             if (a.needs_free) allocator.free(a.value);
         };
 
-        // Build headers (auth + optional User-Agent)
-        var headers_buf: [2][]const u8 = undefined;
+        // Build headers (auth + optional User-Agent and app header)
+        var headers_buf: [3][]const u8 = undefined;
         var header_count: usize = 0;
         if (auth) |a| {
             var auth_hdr_buf: [512]u8 = undefined;
@@ -1479,6 +1502,10 @@ pub const OpenAiCompatibleProvider = struct {
             if (!validateUserAgent(ua)) return error.CompatibleApiError;
             user_agent_hdr = std.fmt.allocPrint(allocator, "User-Agent: {s}", .{ua}) catch return error.CompatibleApiError;
             headers_buf[header_count] = user_agent_hdr.?;
+            header_count += 1;
+        }
+        if (self.app_header) |h| {
+            headers_buf[header_count] = h;
             header_count += 1;
         }
 
@@ -2220,6 +2247,15 @@ test "normalizeProviderModel strips own compatible provider prefix" {
     // namespaced model IDs like qwen/... keep routing through Atlas Cloud.
     try std.testing.expectEqualStrings("qwen/qwen3-32b", atlas.normalizeProviderModel("atlas-cloud/qwen/qwen3-32b"));
     try std.testing.expectEqualStrings("qwen/qwen3-32b", atlas.normalizeProviderModel("qwen/qwen3-32b"));
+}
+
+test "normalizeProviderModel keeps TrustedRouter's own model ids whole" {
+    const tr = OpenAiCompatibleProvider.init(std.testing.allocator, "trustedrouter", "https://api.trustedrouter.com/v1", null, .bearer, null);
+    try std.testing.expectEqualStrings("deepseek/deepseek-v4-flash", tr.normalizeProviderModel("trustedrouter/deepseek/deepseek-v4-flash"));
+    try std.testing.expectEqualStrings("deepseek/deepseek-v4-flash", tr.normalizeProviderModel("deepseek/deepseek-v4-flash"));
+    try std.testing.expectEqualStrings("trustedrouter/auto", tr.normalizeProviderModel("trustedrouter/trustedrouter/auto"));
+    // Regression: stripping the provider name here would send the unknown id "auto".
+    try std.testing.expectEqualStrings("trustedrouter/auto", tr.normalizeProviderModel("trustedrouter/auto"));
 }
 
 test "normalizeProviderModel leaves other providers unchanged" {
