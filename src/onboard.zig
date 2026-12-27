@@ -125,6 +125,7 @@ pub const known_providers = [_]ProviderInfo{
     .{ .key = "atlas-cloud", .label = "Atlas Cloud", .default_model = "qwen/qwen3-32b", .env_var = "ATLASCLOUD_API_KEY" },
     .{ .key = "evolink", .label = "Evolink", .default_model = "gpt-5.2", .env_var = "EVOLINK_API_KEY" },
     .{ .key = "edenai", .label = "Eden AI (EU gateway)", .default_model = "anthropic/claude-sonnet-5", .env_var = "EDENAI_API_KEY" },
+    .{ .key = "trustedrouter", .label = "TrustedRouter (attested gateway)", .default_model = "deepseek/deepseek-v4-flash", .env_var = "TRUSTEDROUTER_API_KEY" },
     .{ .key = "moonshot", .label = "Moonshot (Kimi)", .default_model = "kimi-k2.5", .env_var = "MOONSHOT_API_KEY" },
     .{ .key = "xiaomi", .label = "Xiaomi MiMo", .default_model = "mimo-v2-pro", .env_var = "MIMO_API_KEY" },
     .{ .key = "synthetic", .label = "Synthetic", .default_model = "synthetic-model", .env_var = "SYNTHETIC_API_KEY" },
@@ -486,6 +487,7 @@ const models_dev_providers = [_]ModelsDevProvider{
     .{ .canonical = "copilot", .key = "github-copilot" },
     .{ .canonical = "poe", .key = "poe" },
     .{ .canonical = "edenai", .key = "edenai" },
+    .{ .canonical = "trustedrouter", .key = "trustedrouter" },
 };
 
 const NativeModelCatalog = struct {
@@ -3528,6 +3530,7 @@ test "defaultModelForProvider returns known models" {
     try std.testing.expectEqualStrings("qwen/qwen3-32b", defaultModelForProvider("atlas"));
     try std.testing.expectEqualStrings("qwen/qwen3-32b", defaultModelForProvider("atlascloud"));
     try std.testing.expectEqualStrings("gpt-5.2", defaultModelForProvider("evolink"));
+    try std.testing.expectEqualStrings("deepseek/deepseek-v4-flash", defaultModelForProvider("trustedrouter"));
     try std.testing.expectEqualStrings("mimo-v2-pro", defaultModelForProvider("xiaomi"));
     try std.testing.expectEqualStrings("mimo-v2-pro", defaultModelForProvider("mimo"));
     try std.testing.expectEqualStrings("llama4", defaultModelForProvider("ollama"));
@@ -3548,6 +3551,7 @@ test "providerEnvVar known providers" {
     try std.testing.expectEqualStrings("ATLASCLOUD_API_KEY", providerEnvVar("atlas-cloud"));
     try std.testing.expectEqualStrings("ATLASCLOUD_API_KEY", providerEnvVar("atlas"));
     try std.testing.expectEqualStrings("EVOLINK_API_KEY", providerEnvVar("evolink"));
+    try std.testing.expectEqualStrings("TRUSTEDROUTER_API_KEY", providerEnvVar("trustedrouter"));
     try std.testing.expectEqualStrings("MIMO_API_KEY", providerEnvVar("xiaomi"));
     try std.testing.expectEqualStrings("API_KEY", providerEnvVar("ollama"));
 }

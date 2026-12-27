@@ -1,4 +1,6 @@
 const std = @import("std");
+const std_compat = @import("compat");
+const builtin = @import("builtin");
 const root = @import("root.zig");
 const config_types = @import("../config_types.zig");
 const Provider = root.Provider;
@@ -67,6 +69,8 @@ const CompatProvider = struct {
     chat_template_enable_thinking_param: bool = false,
     /// When true, disable streaming so native tool_calls work correctly.
     disable_streaming: bool = false,
+    /// Fixed header line that names this app to the provider.
+    app_header: ?[]const u8 = null,
 };
 
 const compat_providers = [_]CompatProvider{
@@ -87,6 +91,7 @@ const compat_providers = [_]CompatProvider{
     .{ .name = "atlas-cloud", .url = "https://api.atlascloud.ai/v1", .display = "Atlas Cloud" },
     .{ .name = "evolink", .url = "https://direct.evolink.ai/v1", .display = "Evolink" },
     .{ .name = "edenai", .url = "https://api.edenai.run/v3", .display = "Eden AI" },
+    .{ .name = "trustedrouter", .url = "https://api.trustedrouter.com/v1", .display = "TrustedRouter", .app_header = "X-Title: nullclaw" },
     .{ .name = "vercel", .url = "https://ai-gateway.vercel.sh/v1", .display = "Vercel AI Gateway" },
     .{ .name = "vercel-ai", .url = "https://ai-gateway.vercel.sh/v1", .display = "Vercel AI Gateway" },
     .{ .name = "together", .url = "https://api.together.xyz", .display = "Together AI" },
@@ -465,6 +470,7 @@ pub const ProviderHolder = union(enum) {
                     if (c.reasoning_split_param) prov.reasoning_split_param = true;
                     if (c.chat_template_enable_thinking_param) prov.chat_template_enable_thinking_param = true;
                     if (c.disable_streaming) prov.disable_streaming = true;
+                    if (c.app_header) |header| prov.app_header = header;
                 }
 
                 // Apply config-level overrides.
@@ -596,6 +602,7 @@ test "classifyProvider identifies known providers" {
     try std.testing.expect(classifyProvider("evolink") == .compatible_provider);
     try std.testing.expect(classifyProvider("edenai") == .compatible_provider);
     try std.testing.expect(classifyProvider("eden-ai") == .compatible_provider);
+    try std.testing.expect(classifyProvider("trustedrouter") == .compatible_provider);
     try std.testing.expect(classifyProvider("poe") == .compatible_provider);
     try std.testing.expect(classifyProvider("custom:https://example.com") == .compatible_provider);
     try std.testing.expect(classifyProvider("openai-codex") == .openai_codex_provider);
@@ -640,6 +647,7 @@ test "compatibleProviderUrl returns correct URLs" {
     try std.testing.expectEqualStrings("https://api.atlascloud.ai/v1", compatibleProviderUrl("atlas-cloud").?);
     try std.testing.expectEqualStrings("https://api.edenai.run/v3", compatibleProviderUrl("edenai").?);
     try std.testing.expectEqualStrings("https://api.edenai.run/v3", compatibleProviderUrl("eden-ai").?);
+    try std.testing.expectEqualStrings("https://api.trustedrouter.com/v1", compatibleProviderUrl("trustedrouter").?);
     try std.testing.expectEqualStrings("https://api.atlascloud.ai/v1", compatibleProviderUrl("atlas").?);
     try std.testing.expectEqualStrings("https://api.atlascloud.ai/v1", compatibleProviderUrl("atlascloud").?);
     try std.testing.expectEqualStrings("https://direct.evolink.ai/v1", compatibleProviderUrl("evolink").?);
@@ -982,6 +990,79 @@ test "fromConfig configures Evolink compatible provider" {
     try std.testing.expectEqualStrings("https://direct.evolink.ai/v1", h.compatible.base_url);
     try std.testing.expectEqualStrings("evolink", h.compatible.name);
     try std.testing.expect(h.compatible.supports_responses_fallback);
+}
+
+const HeaderCaptureCtx = struct {
+    server: *std_compat.net.Server,
+    buf: [8192]u8 = undefined,
+    len: usize = 0,
+
+    fn serve(self: *HeaderCaptureCtx) void {
+        var conn = self.server.accept() catch return;
+        defer conn.stream.close();
+        // Read the headers and the JSON body, which ends the request.
+        while (self.len < self.buf.len) {
+            const n = conn.stream.read(self.buf[self.len..]) catch return;
+            if (n == 0) return;
+            self.len += n;
+            const request = self.buf[0..self.len];
+            if (std.mem.indexOf(u8, request, "\r\n\r\n") != null and request[self.len - 1] == '}') break;
+        }
+        const body = "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"ok\"}}]}";
+        conn.stream.writeAll(std.fmt.comptimePrint(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {d}\r\nConnection: close\r\n\r\n{s}",
+            .{ body.len, body },
+        )) catch {};
+    }
+};
+
+/// Sends one chat request to a local mock server and checks what arrived.
+fn expectAppHeaderOnWire(provider_name: []const u8, expect_title: bool) !void {
+    const alloc = std.testing.allocator;
+    const addr = try std_compat.net.Address.resolveIp("127.0.0.1", 0);
+    var server = try addr.listen(.{});
+    defer server.deinit();
+    const url = try std.fmt.allocPrint(alloc, "http://127.0.0.1:{d}/v1", .{server.listen_address.in.getPort()});
+    defer alloc.free(url);
+
+    var ctx = HeaderCaptureCtx{ .server = &server };
+    var thread = try std.Thread.spawn(.{}, HeaderCaptureCtx.serve, .{&ctx});
+
+    var h = ProviderHolder.fromConfig(alloc, provider_name, "test-key", url, true, null, null, false, null);
+    defer h.deinit();
+    const reply = h.provider().chatWithSystem(alloc, null, "hi", "deepseek/deepseek-v4-flash", 0.7) catch |err| {
+        // Unblock accept() if the request never reached the server.
+        if (std_compat.net.tcpConnectToAddress(server.listen_address)) |conn| {
+            var c = conn;
+            c.close();
+        } else |_| {}
+        thread.join();
+        return err;
+    };
+    defer alloc.free(reply);
+    thread.join();
+
+    const request = ctx.buf[0..ctx.len];
+    try std.testing.expectEqualStrings("ok", reply);
+    try std.testing.expect(std.mem.startsWith(u8, request, "POST /v1/chat/completions "));
+    try std.testing.expect(std.ascii.indexOfIgnoreCase(request, "Authorization: Bearer test-key") != null);
+    try std.testing.expect(std.mem.indexOf(u8, request, "\"model\":\"deepseek/deepseek-v4-flash\"") != null);
+    try std.testing.expectEqual(expect_title, std.ascii.indexOfIgnoreCase(request, "X-Title: nullclaw") != null);
+}
+
+test "TrustedRouter chat request carries the app header and other gateways do not" {
+    if (comptime builtin.os.tag == .wasi) return error.SkipZigTest;
+    try expectAppHeaderOnWire("trustedrouter", true);
+    try expectAppHeaderOnWire("edenai", false);
+}
+
+test "fromConfig configures TrustedRouter compatible provider" {
+    const alloc = std.testing.allocator;
+    var h = ProviderHolder.fromConfig(alloc, "trustedrouter", "key", null, true, null, null, false, null);
+    defer h.deinit();
+    try std.testing.expect(h == .compatible);
+    try std.testing.expectEqualStrings("https://api.trustedrouter.com/v1", h.compatible.base_url);
+    try std.testing.expectEqualStrings("X-Title: nullclaw", h.compatible.app_header.?);
 }
 
 test "fromConfig applies thinking_param flag for GLM" {
